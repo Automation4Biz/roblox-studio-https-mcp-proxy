@@ -10,6 +10,7 @@ import { createBridge } from "../src/bridge.js";
 import { listen } from "../src/common.js";
 import { FileStore } from "../src/files.js";
 import { createGateway, filesBaseFrom } from "../src/gateway.js";
+import { OnDemandStudio } from "../src/on-demand.js";
 import { newestInVersions, waitForExit } from "../src/studio.js";
 import { Upstream } from "../src/upstream.js";
 
@@ -122,6 +123,51 @@ test("waits until Studio is gone, but not forever", async () => {
   await waitForExit(async () => ++checks < 4, { intervalMs: 1 });
   assert.equal(checks, 4);
   await assert.rejects(waitForExit(async () => true, { timeoutMs: 20, intervalMs: 1 }), /did not close/);
+});
+
+test("with Studio closed, only the calls that need it open it", async () => {
+  const events = [];
+  let running = false;
+  const closed = {
+    ...studio,
+    isStudioRunning: async () => running,
+    startStudio: async () => {
+      if (running) return "Studio was already running";
+      events.push("start");
+      running = true;
+      return "starting";
+    },
+  };
+  const asked = [];
+  const fakeUpstream = {
+    cachedTools: () => [{ name: "from_cache", inputSchema: { type: "object" } }],
+    listTools: async () => (asked.push("list"), []),
+    client: async () => ({ ping: async () => ({}) }),
+    callTool: async ({ name }) => {
+      if (name !== "list_roblox_studios") assert.ok(running);
+      return { content: [{ type: "text", text: name === "list_roblox_studios" ? '{"studios":[{"state":"Place is not open"}]}' : name }] };
+    },
+  };
+  const onDemand = new OnDemandStudio({ studio: closed, upstream: fakeUpstream, idleMs: 60_000, pollMs: 1 });
+  const server = await listen(createBridge({ token: TOKEN, files, upstream: fakeUpstream, studio: closed, onDemand }), 0, "127.0.0.1");
+  const c = await connect(url(server), TOKEN);
+  try {
+    assert.ok((await c.listTools()).tools.some((tool) => tool.name === "from_cache"));
+    assert.deepEqual(asked, []);
+    assert.equal(json(await c.callTool({ name: "studio_status" })).studioRunning, false);
+    await c.callTool({ name: "place_file_list" });
+    assert.deepEqual(events, []);
+    assert.equal((await c.callTool({ name: "open_place" })).content[0].text, "open_place");
+    assert.deepEqual(events, ["start"]);
+    running = false;
+    assert.notEqual((await c.callTool({ name: "studio_start" })).isError, true);
+    assert.deepEqual(events, ["start", "start"]);
+  } finally {
+    await c.close();
+    onDemand.stop();
+    server.closeAllConnections();
+    server.close();
+  }
 });
 
 test("creates, downloads, uploads and replaces place files through signed links", async () => {

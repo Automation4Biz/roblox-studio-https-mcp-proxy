@@ -7,7 +7,7 @@ MCP client ──HTTPS + token──> remote-mcp-manager ──> gateway ──H
                               (Linux, Docker)       (container)                    (Windows desktop session)
 ```
 
-- **Bridge** (`src/bridge.js`): runs on Windows. Keeps one connection to Studio's MCP server and serves it over Streamable HTTP. If that server stops, the next call starts it again.
+- **Bridge** (`src/bridge.js`): runs on Windows. Keeps one connection to Studio's MCP server and serves it over Streamable HTTP. If that server stops, the next call starts it again. It closes Studio after 20 minutes without calls, only if no place is open, and opens it when a call needs it (about 10 seconds).
 - **Gateway** (`src/gateway.js`): runs next to the public entry. Forwards to the bridge and keeps long calls alive.
 
 Neither one does TLS. Never expose the bridge to the internet.
@@ -51,7 +51,7 @@ The public reverse proxy must pass `/mcp/*` and `/files/*`.
 
 **Without the manager**, run `npm ci && npm start` behind any HTTPS proxy and also set `MCP_SERVER_TOKEN` (the token clients must send) and `PUBLIC_FILES_BASE` (the public address of the gateway).
 
-Bridge options, in `bridge.env`: `PORT`, `PLACES_DIR`, `HIDDEN_TOOLS` (comma-separated), `START_STUDIO`, and `STUDIO_MCP_COMMAND` (a JSON array, to replace the detected command). `install.ps1` rewrites that file.
+Bridge options, in `bridge.env`: `PORT`, `PLACES_DIR`, `HIDDEN_TOOLS` (comma-separated), `START_STUDIO`, `STUDIO_IDLE_MINUTES` (20 by default; 0 keeps Studio open and never opens it for a call), and `STUDIO_MCP_COMMAND` (a JSON array, to replace the detected command). `install.ps1` rewrites that file.
 
 ## Security
 

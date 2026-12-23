@@ -14,7 +14,7 @@ export function bridgeTools({ files, studio, upstream }) {
   return [
     {
       name: "studio_status",
-      description: "Whether Roblox Studio is running on the remote Windows machine and its MCP server answers. Call this first.",
+      description: "Whether Roblox Studio is running on the remote Windows machine and its MCP server answers. Does not open it.",
       inputSchema: object(),
       annotations: readOnly,
       handler: async () => {
@@ -30,7 +30,7 @@ export function bridgeTools({ files, studio, upstream }) {
     },
     {
       name: "studio_start",
-      description: "Starts Roblox Studio on the remote machine if it is not running.",
+      description: "Starts Roblox Studio on the remote machine if it is not running. Any call that needs Studio also does it.",
       inputSchema: object(),
       handler: async () => text(await studio.startStudio()),
     },
