@@ -20,6 +20,11 @@ if (-not (Test-Path $node)) { throw "Node.js 22 or later is needed in $node" }
 $account = (New-Object System.Security.Principal.NTAccount $User).Translate([System.Security.Principal.SecurityIdentifier])
 
 Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | Stop-ScheduledTask
+# Stopping the task can leave its children behind, and the old bridge would keep the port. The loop goes first.
+foreach ($file in 'run.cmd', 'bridge.js') {
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$root*$file*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
 
 Push-Location $root
 try {
@@ -48,7 +53,7 @@ Get-NetFirewallApplicationFilter -Program $node -ErrorAction SilentlyContinue | 
     Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' } | Disable-NetFirewallRule
 
 # Studio needs a desktop, so this is a task in the user's session and not a service.
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\run.ps1`""
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -Command `"& '$PSScriptRoot\run.cmd'`""
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $User
 $principal = New-ScheduledTaskPrincipal -UserId $User -LogonType Interactive -RunLevel Limited
 $options = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew

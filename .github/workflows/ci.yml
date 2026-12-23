@@ -37,13 +37,14 @@ jobs:
           Copy-Item . C:\roblox-mcp -Recurse
           $token = 'x' * 64
           & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+          # Whether the task itself starts depends on the runner's session, so the script is run directly.
           Stop-ScheduledTask 'Roblox Studio MCP bridge'
           $rule = Get-NetFirewallRule -DisplayName 'Roblox Studio MCP bridge' | Get-NetFirewallAddressFilter
           if ($rule.RemoteAddress -ne '192.0.2.10') { throw "firewall: $($rule.RemoteAddress)" }
           # Same launch path as a real install: %LOCALAPPDATA%\Roblox\mcp.bat through cmd.exe
           New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Roblox" | Out-Null
           Set-Content "$env:LOCALAPPDATA\Roblox\mcp.bat" "@echo off`r`n`"$env:ProgramFiles\nodejs\node.exe`" C:\roblox-mcp\test\fake-studio-mcp.js"
-          $bridge = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File C:\roblox-mcp\windows\run.ps1'
+          $bridge = Start-Process C:\roblox-mcp\windows\run.cmd -PassThru -WindowStyle Hidden
           $headers = @{ Authorization = "Bearer $token"; Accept = 'application/json, text/event-stream' }
           function Invoke-Tool($name) {
             $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $name; arguments = @{} } } | ConvertTo-Json -Depth 5
@@ -59,8 +60,10 @@ jobs:
             if ($status -notmatch 'mcpServer') { throw "status: $status" }
             $shot = Invoke-Tool 'desktop_screenshot'
             if ($shot -notmatch 'image/jpeg') { throw "screenshot: $shot" }
+            & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+            if (-not $bridge.HasExited) { throw 'reinstalling left the old bridge running' }
           } finally {
             # The step would wait for it otherwise.
-            taskkill.exe /F /T /PID $bridge.Id | Out-Null
+            if (-not $bridge.HasExited) { taskkill.exe /F /T /PID $bridge.Id | Out-Null }
             Get-Content C:\roblox-mcp\logs\bridge.log
           }
