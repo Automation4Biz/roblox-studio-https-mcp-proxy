@@ -10,7 +10,7 @@ import { createBridge } from "../src/bridge.js";
 import { listen } from "../src/common.js";
 import { FileStore } from "../src/files.js";
 import { createGateway, filesBaseFrom } from "../src/gateway.js";
-import { newestInVersions } from "../src/studio.js";
+import { newestInVersions, waitForExit } from "../src/studio.js";
 import { Upstream } from "../src/upstream.js";
 
 const TOKEN = "t".repeat(64);
@@ -115,6 +115,13 @@ test("recovers after Studio's server dies, and lists the last known tools meanwh
 test("restart kills Studio before starting it", async () => {
   await call("studio_restart");
   assert.deepEqual(studioCalls, ["kill", "start"]);
+});
+
+test("waits until Studio is gone, but not forever", async () => {
+  let checks = 0;
+  await waitForExit(async () => ++checks < 4, { intervalMs: 1 });
+  assert.equal(checks, 4);
+  await assert.rejects(waitForExit(async () => true, { timeoutMs: 20, intervalMs: 1 }), /did not close/);
 });
 
 test("creates, downloads, uploads and replaces place files through signed links", async () => {

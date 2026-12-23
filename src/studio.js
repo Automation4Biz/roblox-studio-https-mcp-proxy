@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -54,8 +55,19 @@ export async function startStudio() {
   return "Studio is starting; it can take a minute. Check with studio_status and list_roblox_studios";
 }
 
+/** taskkill returns before the process is gone, and a start in between would find Studio "already running". */
+export async function waitForExit(isRunning, { timeoutMs = 20_000, intervalMs = 250 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  while (await isRunning()) {
+    if (Date.now() > deadline) throw new Error("Studio did not close");
+    await setTimeout(intervalMs);
+  }
+}
+
 export async function killStudio() {
-  if (await isStudioRunning()) await run("taskkill.exe", ["/F", "/T", "/IM", STUDIO_EXE]);
+  if (!(await isStudioRunning())) return;
+  await run("taskkill.exe", ["/F", "/T", "/IM", STUDIO_EXE]);
+  await waitForExit(isStudioRunning);
 }
 
 export async function desktopScreenshot() {
