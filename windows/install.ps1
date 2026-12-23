@@ -5,12 +5,14 @@ Running it again updates the settings.
   -Token      Shared secret, at least 32 characters; the gateway uses the same one
   -AllowFrom  The only IP address (or addresses) that may reach the bridge: the gateway's machine
   -User       Windows user whose desktop session has Studio open
+  -IdleMinutes  Close Studio after this long without calls or an open place; 0 keeps it open
 #>
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{32,}$')][string]$Token,
     [Parameter(Mandatory)][string[]]$AllowFrom,
     [Parameter(Mandatory)][string]$User,
-    [int]$Port = 8790
+    [int]$Port = 8790,
+    [ValidateRange(0, 1440)][int]$IdleMinutes = 20
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -43,7 +45,7 @@ foreach ($folder in 'places', 'logs') {
     if ($LASTEXITCODE -ne 0) { throw 'icacls failed' }
 }
 
-$settings = @("BRIDGE_TOKEN=$Token", "PORT=$Port", 'START_STUDIO=1')
+$settings = @("BRIDGE_TOKEN=$Token", "PORT=$Port", 'START_STUDIO=1', "STUDIO_IDLE_MINUTES=$IdleMinutes")
 [System.IO.File]::WriteAllLines((Join-Path $root 'bridge.env'), $settings)
 
 Get-NetFirewallRule -DisplayName $task -ErrorAction SilentlyContinue | Remove-NetFirewallRule

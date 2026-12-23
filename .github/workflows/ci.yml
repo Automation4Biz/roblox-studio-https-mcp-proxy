@@ -36,7 +36,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Copy-Item . C:\roblox-mcp -Recurse
           $token = 'x' * 64
-          & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+          # 0: there is no real Studio here for the bridge to open.
+          & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME -IdleMinutes 0
           # Whether the task itself starts depends on the runner's session, so the script is run directly.
           Stop-ScheduledTask 'Roblox Studio MCP bridge'
           $rule = Get-NetFirewallRule -DisplayName 'Roblox Studio MCP bridge' | Get-NetFirewallAddressFilter
@@ -60,7 +61,7 @@ jobs:
             if ($status -notmatch 'mcpServer') { throw "status: $status" }
             $shot = Invoke-Tool 'desktop_screenshot'
             if ($shot -notmatch 'image/jpeg') { throw "screenshot: $shot" }
-            & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+            & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME -IdleMinutes 0
             if (-not $bridge.HasExited) { throw 'reinstalling left the old bridge running' }
           } finally {
             # The step would wait for it otherwise.

@@ -63,6 +63,10 @@ export class Upstream {
     } catch (err) {
       console.error("could not list Studio's tools:", err.message);
     }
+    return this.cachedTools();
+  }
+
+  cachedTools() {
     try {
       return JSON.parse(fs.readFileSync(this.cacheFile, "utf8"));
     } catch {
