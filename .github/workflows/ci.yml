@@ -1,0 +1,69 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+  windows-install:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install, run and query the bridge with a stand-in for Studio
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Copy-Item . C:\roblox-mcp -Recurse
+          $token = 'x' * 64
+          & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+          # Whether the task itself starts depends on the runner's session, so the script is run directly.
+          Stop-ScheduledTask 'Roblox Studio MCP bridge'
+          $rule = Get-NetFirewallRule -DisplayName 'Roblox Studio MCP bridge' | Get-NetFirewallAddressFilter
+          if ($rule.RemoteAddress -ne '192.0.2.10') { throw "firewall: $($rule.RemoteAddress)" }
+          # Same launch path as a real install: %LOCALAPPDATA%\Roblox\mcp.bat through cmd.exe
+          New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Roblox" | Out-Null
+          Set-Content "$env:LOCALAPPDATA\Roblox\mcp.bat" "@echo off`r`n`"$env:ProgramFiles\nodejs\node.exe`" C:\roblox-mcp\test\fake-studio-mcp.js"
+          $bridge = Start-Process C:\roblox-mcp\windows\run.cmd -PassThru -WindowStyle Hidden
+          $headers = @{ Authorization = "Bearer $token"; Accept = 'application/json, text/event-stream' }
+          function Invoke-Tool($name) {
+            $body = @{ jsonrpc = '2.0'; id = 1; method = 'tools/call'; params = @{ name = $name; arguments = @{} } } | ConvertTo-Json -Depth 5
+            (Invoke-WebRequest http://127.0.0.1:8790/mcp -Method Post -Headers $headers -ContentType application/json -Body $body -UseBasicParsing -TimeoutSec 60).Content
+          }
+          try {
+            foreach ($i in 1..30) {
+              try { Invoke-RestMethod http://127.0.0.1:8790/health -Headers $headers | Out-Null; break } catch { Start-Sleep 1 }
+            }
+            $studios = Invoke-Tool 'list_roblox_studios'
+            if ($studios -notmatch 'studio-1') { throw "relay: $studios" }
+            $status = Invoke-Tool 'studio_status'
+            if ($status -notmatch 'mcpServer') { throw "status: $status" }
+            $shot = Invoke-Tool 'desktop_screenshot'
+            if ($shot -notmatch 'image/jpeg') { throw "screenshot: $shot" }
+            & C:\roblox-mcp\windows\install.ps1 -Token $token -AllowFrom 192.0.2.10 -User $env:USERNAME
+            if (-not $bridge.HasExited) { throw 'reinstalling left the old bridge running' }
+          } finally {
+            # The step would wait for it otherwise.
+            if (-not $bridge.HasExited) { taskkill.exe /F /T /PID $bridge.Id | Out-Null }
+            Get-Content C:\roblox-mcp\logs\bridge.log
+          }
